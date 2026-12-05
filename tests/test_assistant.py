@@ -155,10 +155,34 @@ def test_cliente_sem_chave_falha_antes_da_rede() -> None:
 
 
 def test_configuracao_padrao_aponta_para_o_grok(monkeypatch) -> None:
-    monkeypatch.delenv("XAI_API_KEY", raising=False)
-    monkeypatch.delenv("XAI_MODEL", raising=False)
-    monkeypatch.delenv("XAI_BASE_URL", raising=False)
+    for name in (
+        "XAI_API_KEY",
+        "XAI_MODEL",
+        "XAI_BASE_URL",
+        "EMBEDDING_MODEL",
+        "CDC_MIN_SCORE",
+        "CDC_LIMITE_SESSAO",
+    ):
+        monkeypatch.delenv(name, raising=False)
     settings = load_settings()
     assert settings.xai_api_key is None
     assert settings.xai_model == DEFAULT_MODEL == "grok-4.7"
     assert settings.xai_base_url == "https://api.x.ai/v1"
+    assert settings.embedding_model == "intfloat/multilingual-e5-small"
+    assert settings.min_score == 0.845
+    assert settings.limite_sessao == 8
+
+
+def test_secrets_tem_prioridade_sobre_o_ambiente(monkeypatch) -> None:
+    monkeypatch.setenv("XAI_API_KEY", "chave-do-env")
+    monkeypatch.setenv("XAI_MODEL", "modelo-env")
+
+    def fake_secret(name: str) -> str | None:
+        if name == "XAI_API_KEY":
+            return "chave-do-secret"
+        return None
+
+    monkeypatch.setattr("assistente_cdc.config._secret_value", fake_secret)
+    settings = load_settings()
+    assert settings.xai_api_key == "chave-do-secret"
+    assert settings.xai_model == "modelo-env"

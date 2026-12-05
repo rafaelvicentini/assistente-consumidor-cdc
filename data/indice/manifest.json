@@ -1,0 +1,6 @@
+{
+  "model": "intfloat/multilingual-e5-small",
+  "sha256": "973aff31407a5012f391db103ade7107f1832d967d1258e26af4c6bd0ccb54b2",
+  "artigos": 130,
+  "dim": 384
+}

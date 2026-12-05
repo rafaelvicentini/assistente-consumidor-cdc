@@ -33,7 +33,7 @@ def responder(
     retriever: Retriever,
     cliente: ChatClient | None,
     top_k: int = 4,
-    min_score: float = 0.83,
+    min_score: float = 0.845,
 ) -> Resposta:
     """Responde uma pergunta. Sem artigos próximos o bastante, não chama o modelo."""
 

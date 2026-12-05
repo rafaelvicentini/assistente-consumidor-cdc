@@ -1,7 +1,11 @@
+# Torch só de CPU. A roda com CUDA passa de 2 GB e estoura o build
+# do Streamlit Community Cloud. O pin +cpu obriga o índice da CPU.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0+cpu
+
 beautifulsoup4>=4.12
 numpy>=1.26
 openai>=1.40
 streamlit>=1.39
 sentence-transformers>=3.0
 python-dotenv>=1.0
-pytest>=8.0

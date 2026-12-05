@@ -41,15 +41,21 @@ def preparar_texto(texto: str, papel: str, modelo: str) -> str:
 class SentenceTransformerEmbedder:
     """Modelo multilíngue local, sem API paga de embeddings.
 
-    O padrão é `intfloat/multilingual-e5-base`, um modelo de busca que cobre
-    português. O vetor do artigo não inclui a rubrica (título, capítulo,
-    seção), que continua visível na resposta.
+    O padrão na nuvem é `intfloat/multilingual-e5-small`: o mesmo tipo de
+    busca do e5-base, com arquivo de cerca de 470 MB em vez de 1,1 GB.
+    O vetor do artigo não inclui a rubrica (título, capítulo, seção), que
+    continua visível na resposta.
     """
 
     def __init__(self, model_name: str, cache_dir: Path | None = None) -> None:
         self.model_name = model_name
         self.cache_dir = cache_dir or (repo_root() / "data" / "cache")
         self._model: object | None = None
+
+    def warmup(self) -> None:
+        """Carrega os pesos uma vez. O índice dos artigos pode já estar em disco."""
+
+        self._load_model()
 
     def embed_documents(self, texts: list[str]) -> np.ndarray:
         return self.embed([preparar_texto(text, "document", self.model_name) for text in texts])
@@ -80,9 +86,18 @@ class SentenceTransformerEmbedder:
 
     def _load_model(self) -> object:
         if self._model is None:
+            os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+            os.environ.setdefault("OMP_NUM_THREADS", "1")
+            os.environ.setdefault("MKL_NUM_THREADS", "1")
             from sentence_transformers import SentenceTransformer
 
             self._model = SentenceTransformer(self.model_name)
+            try:
+                import torch
+
+                torch.set_num_threads(1)
+            except Exception:
+                pass
         return self._model
 
     def _cache_file(self, texts: list[str]) -> Path:
