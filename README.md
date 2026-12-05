@@ -14,7 +14,7 @@ Cada artigo vira um bloco só: número, caput, incisos, alíneas e parágrafos. 
 flowchart TD
     html["data/cdc.html<br/>compilado do Planalto"] --> parser["scripts/parse_cdc.py<br/>remove o texto riscado"]
     parser --> json["data/cdc_artigos.json<br/>130 artigos"]
-    json --> emb["e5-base multilíngue<br/>embeddings locais"]
+    json --> emb["e5-small multilíngue<br/>índice já calculado"]
     emb --> idx["Índice numpy<br/>similaridade de cosseno"]
     pergunta["Pergunta no Streamlit"] --> retriever["Recuperador"]
     idx --> retriever
@@ -25,13 +25,19 @@ flowchart TD
 
 ### Por que este índice
 
-O embedding padrão é o [`intfloat/multilingual-e5-base`](https://huggingface.co/intfloat/multilingual-e5-base), da biblioteca `sentence-transformers`. É um modelo de busca multilíngue, com português, e roda na máquina. O código acrescenta os prefixos `query:` e `passage:`, do jeito que essa família foi treinada.
+O embedding é o [`intfloat/multilingual-e5-small`](https://huggingface.co/intfloat/multilingual-e5-small), da biblioteca `sentence-transformers`. É um modelo de busca multilíngue, com português. O código acrescenta os prefixos `query:` e `passage:`, do jeito que essa família foi treinada.
 
-O candidato mais leve, `paraphrase-multilingual-MiniLM-L12-v2`, também fala português, mas neste corpus a similaridade fica espremida: uma pergunta sobre habeas corpus pode pontuar tão alto quanto a pergunta cujo artigo é o certo. Aí um corte numérico ou recusa dúvida de consumo, ou responde fora do tema. No e5-base, as perguntas de exemplo caem primeiro no artigo esperado (Art. 49, Art. 42, Art. 12) e perguntas fora do CDC ficam abaixo de cerca de 0,83, que é o corte padrão. Se trocar o modelo, meça de novo o `CDC_MIN_SCORE`.
+O e5-base separa um pouco melhor os temas, mas o arquivo dele tem cerca de 1,1 GB e, somado ao PyTorch, passa fácil do teto de memória do Streamlit Community Cloud (cerca de 2,7 GB). O e5-small ocupa cerca de 470 MB em disco. Nas perguntas de exemplo ele ainda devolve primeiro o Art. 49, o Art. 18, o Art. 42 e o Art. 12. O corte padrão é 0,845: na medição, a pergunta de consumo mais fraca ficou em 0,852 e a pergunta fora do CDC mais alta (habeas corpus) em 0,839. A folga é pequena. Se trocar o modelo, meça de novo o `CDC_MIN_SCORE`.
 
-Título, capítulo e seção continuam no texto mostrado e no prompt. Eles saem do vetor, porque se repetem em dezenas de artigos e deixam tudo parecido.
+O MiniLM multilíngue é mais leve ainda, mas neste corpus a nota dele não separa uma pergunta do CDC de uma pergunta fora do tema.
 
-O índice é uma matriz numpy com similaridade de cosseno. São 130 blocos. Nesse tamanho, a busca exata é simples, previsível e não pede FAISS nem Chroma. Um índice aproximado não muda o resultado e ainda traria uma dependência nativa. O arquivo do e5-base tem cerca de 1,1 GB; o download acontece na primeira pergunta.
+Os 130 vetores já estão em `data/indice/`. Na nuvem a pergunta é a única coisa vetorizada; o processador gratuito não reprocessa a lei a cada boot. Título, capítulo e seção continuam no texto mostrado e no prompt. Eles saem do vetor, porque se repetem em dezenas de artigos.
+
+O índice é uma matriz numpy com similaridade de cosseno. São 130 blocos. Nesse tamanho, a busca exata é simples e não pede FAISS nem Chroma. Para regerar o arquivo depois de mudar a lei:
+
+```bash
+python scripts/build_index.py
+```
 
 O modelo de geração padrão é `grok-4.7`, o identificador atual na [documentação da xAI](https://docs.x.ai/developers/quickstart). Dá para trocar por `XAI_MODEL` sem mexer no código. O cliente é o SDK da OpenAI apontando para `https://api.x.ai/v1`.
 
@@ -55,25 +61,38 @@ Sem `--download`, o script só relê o HTML que já está em `data/`.
 
 ## Como rodar
 
-Requer Python 3.11 ou mais novo.
+Requer Python 3.12, a mesma versão do `runtime.txt` usado na nuvem.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -r requirements.txt
+pip install pytest
 cp .env.example .env
 ```
 
-Edite `.env` e coloque a chave em `XAI_API_KEY`. O arquivo `.env` fica de fora do Git.
+O `requirements.txt` pede o PyTorch só de CPU. É a mesma instalação da nuvem e evita a roda com CUDA, que passa de 2 GB. Edite `.env` e coloque a chave em `XAI_API_KEY`. O arquivo `.env` fica de fora do Git. Na nuvem a chave vai em `.streamlit/secrets.toml`, que também fica de fora.
 
 ```bash
 pytest
 streamlit run app.py
 ```
 
-Na primeira pergunta o modelo de embeddings é baixado (cerca de 1,1 GB, fora o PyTorch instalado com o `sentence-transformers`). Os vetores dos artigos ficam em `data/cache/`, que também não entra no Git.
+Na primeira pergunta o modelo de embeddings é baixado (cerca de 470 MB). Os vetores dos artigos já estão no repositório. Sem a chave, a tela ainda mostra os artigos recuperados e avisa que o Grok não foi chamado. Cada sessão do navegador pode fazer até 8 perguntas ao Grok (`CDC_LIMITE_SESSAO`).
 
-Sem a chave, a tela ainda mostra os artigos recuperados e avisa que o Grok não foi chamado.
+## Publicar no Streamlit Community Cloud
+
+O aplicativo público sai do branch `main`, com o arquivo `app.py` na raiz. A versão de Python está em `runtime.txt` (`python-3.12`).
+
+1. Entre em [share.streamlit.io](https://share.streamlit.io) com a conta GitHub.
+2. Crie um app apontando para este repositório, branch `main` e arquivo principal `app.py`.
+3. Em Advanced settings, confira a versão Python 3.12.
+4. Em Secrets, cole o conteúdo de `.streamlit/secrets.toml.example` e troque `XAI_API_KEY` pela chave real. Os nomes são `XAI_API_KEY`, `XAI_MODEL`, `XAI_BASE_URL`, `CDC_TOP_K`, `CDC_MIN_SCORE`, `EMBEDDING_MODEL` e `CDC_LIMITE_SESSAO`.
+5. Publique. O primeiro boot baixa o e5-small. As visitas seguintes usam o índice que já está no Git.
+
+Defina um teto de gasto em [console.x.ai](https://console.x.ai). Quem abrir o link público gasta o crédito dessa chave. O limite de 8 perguntas por sessão reduz o estrago, mas não substitui o teto da conta. Não coloque a chave no Git.
+
+Se a lei mudar, rode `python scripts/build_index.py` e suba o `data/indice` novo junto com o JSON.
 
 ### Variáveis
 
@@ -83,8 +102,9 @@ Sem a chave, a tela ainda mostra os artigos recuperados e avisa que o Grok não 
 | `XAI_MODEL` | `grok-4.7` | modelo de geração |
 | `XAI_BASE_URL` | `https://api.x.ai/v1` | endpoint compatível com o cliente OpenAI |
 | `CDC_TOP_K` | `4` | artigos enviados ao modelo |
-| `CDC_MIN_SCORE` | `0.83` | cosseno mínimo para tratar a pergunta |
-| `EMBEDDING_MODEL` | `intfloat/multilingual-e5-base` | modelo local de embeddings |
+| `CDC_MIN_SCORE` | `0.845` | cosseno mínimo para tratar a pergunta |
+| `EMBEDDING_MODEL` | `intfloat/multilingual-e5-small` | modelo local de embeddings |
+| `CDC_LIMITE_SESSAO` | `8` | perguntas ao Grok por sessão do navegador |
 
 ## Perguntas para experimentar
 
@@ -109,7 +129,7 @@ Sem a chave, a tela ainda mostra os artigos recuperados e avisa que o Grok não 
 - Revisão de cláusula contratual à luz do art. 51, com o trecho marcado e o inciso correspondente.
 - API em FastAPI para a mesma pergunta, ao lado do Streamlit.
 - Conjunto de avaliação: perguntas com o artigo esperado, para medir se uma troca de modelo ou de limiar melhorou.
-- Publicação do aplicativo, com a chave da API só no ambiente do servidor.
+- A publicação no Streamlit Community Cloud está descrita acima. O que falta no roteiro é o que vem depois dela.
 
 ## Testes
 
@@ -118,10 +138,14 @@ Sem a chave, a tela ainda mostra os artigos recuperados e avisa que o Grok não 
 ## Layout
 
 ```
-app.py                      interface Streamlit
+app.py                      interface Streamlit, arquivo principal da nuvem
+runtime.txt                 Python 3.12 no Community Cloud
+requirements.txt            dependências, com torch só de CPU
 assistente_cdc/             parser, corpus, índice, cliente do Grok
 scripts/parse_cdc.py        HTML do Planalto para JSON
+scripts/build_index.py      regera data/indice
 data/cdc.html               compilado oficial
 data/cdc_artigos.json       um registro por artigo
+data/indice/                embeddings já calculados
 tests/                      parser, índice e resposta simulada
 ```

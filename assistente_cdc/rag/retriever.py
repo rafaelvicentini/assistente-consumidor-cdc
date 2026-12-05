@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
 
 from assistente_cdc.models import Artigo, TrechoRecuperado
 from assistente_cdc.rag.index import NumpyIndex
+from assistente_cdc.rag.store import load_vectors, save_vectors
 
 
 class Embedder(Protocol):
@@ -22,12 +24,27 @@ class Retriever:
         self.embedder = embedder
 
     @classmethod
-    def build(cls, artigos: list[Artigo], embedder: Embedder) -> Retriever:
+    def build(
+        cls,
+        artigos: list[Artigo],
+        embedder: Embedder,
+        indice_dir: Path | None = None,
+    ) -> Retriever:
         if not artigos:
             raise ValueError("a base do CDC está vazia")
         texts = [artigo.texto for artigo in artigos]
-        encode = getattr(embedder, "embed_documents", None)
-        vectors = encode(texts) if encode is not None else embedder.embed(texts)
+        model_name = getattr(embedder, "model_name", None)
+        vectors = None
+        if indice_dir is not None and isinstance(model_name, str):
+            vectors = load_vectors(model_name, texts, indice_dir)
+        if vectors is None:
+            encode = getattr(embedder, "embed_documents", None)
+            vectors = encode(texts) if encode is not None else embedder.embed(texts)
+            if indice_dir is not None and isinstance(model_name, str):
+                try:
+                    save_vectors(model_name, texts, vectors, indice_dir)
+                except OSError:
+                    pass
         return cls(artigos, NumpyIndex(vectors), embedder)
 
     def search(self, query: str, k: int = 4) -> list[TrechoRecuperado]:

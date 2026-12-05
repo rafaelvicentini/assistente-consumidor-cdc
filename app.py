@@ -12,6 +12,7 @@ from assistente_cdc.corpus import load_artigos
 from assistente_cdc.llm import GrokClient
 from assistente_cdc.rag.embeddings import SentenceTransformerEmbedder, corpo_para_busca
 from assistente_cdc.rag.retriever import Retriever
+from assistente_cdc.rag.store import indice_dir
 
 EXEMPLOS = [
     "Comprei um produto pela internet e me arrependi em cinco dias. Posso desistir?",
@@ -51,9 +52,11 @@ def main() -> None:
         )
         st.caption(f"Modelo de geração: `{settings.xai_model}`")
         st.caption(f"Embeddings locais: `{settings.embedding_model.split('/')[-1]}`")
-        st.caption(f"Até {settings.top_k} artigos, com similaridade mínima de {settings.min_score:.0%}.")
+        st.caption(f"Até {settings.top_k} artigos, com similaridade mínima de {settings.min_score:.1%}.")
+        feitas = int(st.session_state.get("consultas_grok", 0))
+        st.caption(f"Perguntas ao Grok nesta sessão: {feitas} de {settings.limite_sessao}.")
         if not settings.xai_api_key:
-            st.warning("Defina XAI_API_KEY no arquivo .env para gerar a resposta.")
+            st.warning("Defina XAI_API_KEY em .streamlit/secrets.toml ou no arquivo .env.")
 
     if "pergunta" not in st.session_state:
         st.session_state.pergunta = ""
@@ -78,9 +81,16 @@ def main() -> None:
     if not pergunta:
         st.warning("Escreva uma pergunta para consultar o CDC.")
         return
+    if settings.xai_api_key and int(st.session_state.get("consultas_grok", 0)) >= settings.limite_sessao:
+        st.warning(
+            f"Limite de {settings.limite_sessao} perguntas ao Grok nesta sessão. "
+            "Recarregue a página para continuar. O limite protege o crédito da API "
+            "quando o aplicativo está aberto ao público."
+        )
+        return
 
     with st.spinner("Buscando os artigos e consultando o Grok..."):
-        retriever = _retriever(settings.embedding_model, str(settings.artigos_path))
+        retriever = _retriever(settings.embedding_model, str(settings.artigos_path), str(indice_dir()))
         cliente = (
             GrokClient(settings.xai_api_key, settings.xai_model, settings.xai_base_url)
             if settings.xai_api_key
@@ -97,6 +107,8 @@ def main() -> None:
         except Exception as exc:  # erro de rede ou da API; a chave não entra na mensagem
             st.error(f"Não foi possível gerar a resposta com o Grok. {exc}")
             return
+        if resposta.cobre_o_tema and settings.xai_api_key:
+            st.session_state.consultas_grok = int(st.session_state.get("consultas_grok", 0)) + 1
 
     st.subheader("Resposta")
     st.markdown(resposta.texto.replace("\n", "\n\n"))
@@ -120,9 +132,12 @@ def _usar_exemplo(texto: str) -> None:
 
 
 @st.cache_resource(show_spinner="Preparando o índice do CDC. Na primeira vez o modelo de embeddings é baixado.")
-def _retriever(model_name: str, artigos_path: str) -> Retriever:
+def _retriever(model_name: str, artigos_path: str, indice: str) -> Retriever:
     artigos = load_artigos(Path(artigos_path))
-    return Retriever.build(artigos, SentenceTransformerEmbedder(model_name))
+    embedder = SentenceTransformerEmbedder(model_name)
+    retriever = Retriever.build(artigos, embedder, indice_dir=Path(indice))
+    embedder.warmup()
+    return retriever
 
 
 def _css() -> None:
