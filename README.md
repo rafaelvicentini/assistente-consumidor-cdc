@@ -1,5 +1,11 @@
 # Assistente do Consumidor (CDC)
 
+## Demo online
+
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://rafaelvicentini-assistente-consumidor-cdc-app-it0ga4.streamlit.app/)
+
+A demo pública está em [rafaelvicentini-assistente-consumidor-cdc-app-it0ga4.streamlit.app](https://rafaelvicentini-assistente-consumidor-cdc-app-it0ga4.streamlit.app/). Cada sessão do navegador pode fazer até 8 perguntas ao Grok.
+
 Assistente que responde dúvidas de consumo **somente com o Código de Defesa do Consumidor** (Lei nº 8.078/1990). A resposta cita o artigo usado, por exemplo `Art. 49`, e diz quando o CDC não trata da pergunta.
 
 A geração é feita com o **Grok**, pela API da xAI. A busca nos artigos roda na sua máquina, com um modelo de embeddings em português, sem API paga de vetores.
